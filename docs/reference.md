@@ -7,15 +7,12 @@ classes, headers, build integration, and private-bus test suite.
 
 Within the [bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md),
 `brodbus` is the shared D-Bus substrate for Linux system and portal libraries:
-- **[brosys](https://github.com/wlejon/brosys)**: power, network,
-  notifications, and system tray.
-- **[brocred](https://github.com/wlejon/brocred)**: Secret Service provider and
-  Polkit agent.
 - **[broseat](https://github.com/wlejon/broseat)**: logind sessions, seat
   device management, and systemd user manager units.
-- **[broportal](https://github.com/wlejon/broportal)**: `xdg-desktop-portal`
-  backend (file picker, screenshot, screencast, remote desktop, settings,
-  inhibitors, shortcuts).
+- **[helm](https://github.com/wlejon/helm)** (`helm/libs/{brosys,brocred,broportal,brompris}`):
+  power/network/notifications/tray (`brosys`), Secret Service and Polkit
+  (`brocred`), `xdg-desktop-portal` backends (`broportal`), and MPRIS media
+  controls (`brompris`).
 
 `brodbus` targets **Linux** using `sd-bus` from `libsystemd >= 246`. On
 **Windows and macOS**, `src/unavailable.cpp` provides clean stubs: all headers

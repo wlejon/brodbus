@@ -7,7 +7,7 @@ RAII connections, message serialization, signal matching, cached properties,
 and isolated `dbus-daemon` test fixtures.
 
 Part of the **[bro ecosystem](https://github.com/wlejon/bro/blob/main/docs/ecosystem.md)**,
-backing `brosys`, `brocred`, `broseat`, and `broportal`.
+backing [broseat](https://github.com/wlejon/broseat) and [helm](https://github.com/wlejon/helm) (`helm/libs/{brosys,brocred,broportal,brompris}`).
 
 ## Platform Support & Components
 
