@@ -28,34 +28,52 @@ PropertyCache::PropertyCache(PropertyCache&& other) noexcept {
     destination_ = std::move(other.destination_);
     path_ = std::move(other.path_);
     interface_ = std::move(other.interface_);
-    slot_ = std::move(other.slot_);
+    other.slot_.reset();
     properties_ = std::move(other.properties_);
     change_callbacks_ = std::move(other.change_callbacks_);
     invalidate_callbacks_ = std::move(other.invalidate_callbacks_);
     other.bus_ = nullptr;
+    if (bus_) {
+        setup_match();
+    }
 }
 
 PropertyCache& PropertyCache::operator=(PropertyCache&& other) noexcept {
     if (this != &other) {
         std::scoped_lock lock(mutex_, other.mutex_);
+        slot_.reset();
+        other.slot_.reset();
         bus_ = other.bus_;
         destination_ = std::move(other.destination_);
         path_ = std::move(other.path_);
         interface_ = std::move(other.interface_);
-        slot_ = std::move(other.slot_);
         properties_ = std::move(other.properties_);
         change_callbacks_ = std::move(other.change_callbacks_);
         invalidate_callbacks_ = std::move(other.invalidate_callbacks_);
         other.bus_ = nullptr;
+        if (bus_) {
+            setup_match();
+        }
     }
     return *this;
 }
 
 void PropertyCache::setup_match() {
     if (!bus_ || path_.empty() || interface_.empty()) return;
-    std::string rule = "type='signal',path='" + path_ +
-                       "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='" +
-                       interface_ + "'";
+    auto safe_match_val = [](const std::string& s) {
+        for (unsigned char c : s) {
+            if (c == '\'' || c == ',' || c == '\0' || c == '\r' || c == '\n') return false;
+        }
+        return true;
+    };
+    if (!safe_match_val(path_) || !safe_match_val(interface_)) return;
+    std::string rule = "type='signal'";
+    if (!destination_.empty() && safe_match_val(destination_)) {
+        rule += ",sender='" + destination_ + "'";
+    }
+    rule += ",path='" + path_ +
+            "',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='" +
+            interface_ + "'";
     std::string err;
     slot_ = bus_->add_match(rule, [this](Message& msg) {
         handle_properties_changed(msg);

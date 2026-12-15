@@ -159,8 +159,7 @@ int on_match_signal(sd_bus_message* m, void* userdata, sd_bus_error* /*ret_error
         if (ctx->callback) {
             Message msg(m, false);
             ctx->callback(msg);
-        }
-        if (ctx->raw_callback) {
+        } else if (ctx->raw_callback) {
             ctx->raw_callback(m);
         }
     }
