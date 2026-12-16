@@ -27,6 +27,7 @@ Bus& Bus::operator=(Bus&& other) noexcept {
 }
 
 void Bus::reset(sd_bus* bus) noexcept {
+    if (bus_ == bus) return;
     if (bus_) {
         sd_bus_flush_close_unref(bus_);
     }
@@ -156,11 +157,15 @@ struct MatchContext {
 int on_match_signal(sd_bus_message* m, void* userdata, sd_bus_error* /*ret_error*/) {
     auto* ctx = static_cast<MatchContext*>(userdata);
     if (ctx) {
-        if (ctx->callback) {
-            Message msg(m, false);
-            ctx->callback(msg);
-        } else if (ctx->raw_callback) {
-            ctx->raw_callback(m);
+        try {
+            if (ctx->callback) {
+                Message msg(m, false);
+                ctx->callback(msg);
+            } else if (ctx->raw_callback) {
+                ctx->raw_callback(m);
+            }
+        } catch (...) {
+            // Never let C++ exceptions unwind across C libsystemd frames.
         }
     }
     return 0;
@@ -250,7 +255,7 @@ Message Bus::new_signal(
 
 Message Bus::call(Message& message, uint64_t timeout_usec, Error* error) {
     if (!bus_ || !message.raw()) return Message();
-    sd_bus_error sdbus_err = SD_BUS_ERROR_NULL;
+    sd_bus_error sdbus_err{};
     sd_bus_message* reply = nullptr;
     int r = sd_bus_call(bus_, message.raw(), timeout_usec, &sdbus_err, &reply);
     if (r < 0) {
@@ -329,7 +334,7 @@ bool Bus::get_property_bool(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     int val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'b', &val);
@@ -353,7 +358,7 @@ bool Bus::get_property_byte(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     uint8_t val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'y', &val);
@@ -377,7 +382,7 @@ bool Bus::get_property_int16(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     int16_t val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'n', &val);
@@ -401,7 +406,7 @@ bool Bus::get_property_uint16(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     uint16_t val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'q', &val);
@@ -425,7 +430,7 @@ bool Bus::get_property_int32(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     int32_t val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'i', &val);
@@ -449,7 +454,7 @@ bool Bus::get_property_uint32(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     uint32_t val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'u', &val);
@@ -473,7 +478,7 @@ bool Bus::get_property_int64(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     int64_t val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'x', &val);
@@ -497,7 +502,7 @@ bool Bus::get_property_uint64(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     uint64_t val = 0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 't', &val);
@@ -521,7 +526,7 @@ bool Bus::get_property_double(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     double val = 0.0;
     int r = sd_bus_get_property_trivial(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, 'd', &val);
@@ -545,7 +550,7 @@ bool Bus::get_property_string(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     char* str = nullptr;
     int r = sd_bus_get_property_string(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, &str);
@@ -570,7 +575,7 @@ bool Bus::get_property_strv(
         if (error) *error = "null bus or output";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     char** strv = nullptr;
     int r = sd_bus_get_property_strv(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, &strv);
@@ -601,7 +606,7 @@ bool Bus::set_property_bool(
         if (error) *error = "bus not connected";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     int r = sd_bus_set_property(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, "b", val ? 1 : 0);
     if (r < 0) {
@@ -623,7 +628,11 @@ bool Bus::set_property_string(
         if (error) *error = "bus not connected";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    if (val.find('\0') != std::string::npos) {
+        if (error) *error = "embedded NUL in string property value";
+        return false;
+    }
+    sd_bus_error err{};
     int r = sd_bus_set_property(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, "s", val.c_str());
     if (r < 0) {
@@ -645,7 +654,7 @@ bool Bus::set_property_uint32(
         if (error) *error = "bus not connected";
         return false;
     }
-    sd_bus_error err = SD_BUS_ERROR_NULL;
+    sd_bus_error err{};
     int r = sd_bus_set_property(
         bus_, destination.c_str(), path.c_str(), interface.c_str(), property.c_str(), &err, "u", val);
     if (r < 0) {

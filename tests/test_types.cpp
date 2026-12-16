@@ -107,6 +107,31 @@ void test_dbus_signature_and_alignment_bounds() {
     // Signature length > 255 must be rejected.
     CHECK(is_valid_signature(std::string(255, 'y'), true));
     CHECK(!is_valid_signature(std::string(256, 'y'), true));
+
+    // Deterministic fuzzing of signature, object path, and alignment validators.
+    uint64_t rng = 0x51a7c0de12345678ULL;
+    auto next_u64 = [&]() -> uint64_t {
+        rng ^= rng << 13;
+        rng ^= rng >> 7;
+        rng ^= rng << 17;
+        return rng;
+    };
+    static constexpr char kAlphabet[] = "ybnqiuxtdsoghva(){}/_01Az\0";
+    for (int iter = 0; iter < 5000; ++iter) {
+        const size_t len = static_cast<size_t>(next_u64() % 300);
+        std::string s(len, '\0');
+        for (size_t i = 0; i < len; ++i) {
+            s[i] = kAlphabet[next_u64() % (sizeof(kAlphabet) - 1)];
+        }
+        (void)is_valid_signature(s, (iter & 1) != 0);
+        (void)is_valid_object_path(s);
+    }
+    // Truncated prefixes of valid complex signatures must be rejected.
+    const std::string complex_sig = "a{s(ia(uv)a{y(ss)})}";
+    CHECK(is_valid_signature(complex_sig, false));
+    for (size_t cut = 1; cut < complex_sig.size(); ++cut) {
+        CHECK(!is_valid_signature(std::string_view(complex_sig).substr(0, cut), false));
+    }
 }
 
 void test_unix_fd() {

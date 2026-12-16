@@ -24,6 +24,7 @@ Slot& Slot::operator=(Slot&& other) noexcept {
 }
 
 void Slot::reset(sd_bus_slot* slot) noexcept {
+    if (slot_ == slot) return;
     if (slot_) {
         sd_bus_slot_unref(slot_);
     }

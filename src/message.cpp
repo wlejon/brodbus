@@ -33,6 +33,10 @@ Message& Message::operator=(Message&& other) noexcept {
 }
 
 void Message::reset(sd_bus_message* msg, bool owned) noexcept {
+    if (msg_ == msg) {
+        owned_ = owned;
+        return;
+    }
     if (owned_ && msg_) {
         sd_bus_message_unref(msg_);
     }
@@ -229,10 +233,12 @@ bool Message::append_object_path(const ObjectPath& val) {
 }
 
 bool Message::append_unix_fd(int fd) {
+    if (fd < 0) return false;
     return append_basic('h', &fd);
 }
 
 bool Message::append_unix_fd(const UnixFd& val) {
+    if (!val.valid()) return false;
     return append_basic('h', &val.fd);
 }
 
@@ -393,7 +399,7 @@ bool Message::read_unix_fd(UnixFd* out) {
 }
 
 bool Message::read_string_list(std::vector<std::string>* out) {
-    if (enter_container('a', "s") < 0) return false;
+    if (enter_container('a', "s") <= 0) return false;
     if (out) out->clear();
     while (!at_end()) {
         std::string s;
@@ -407,7 +413,7 @@ bool Message::read_string_list(std::vector<std::string>* out) {
 }
 
 bool Message::read_byte_list(std::vector<uint8_t>* out) {
-    if (enter_container('a', "y") < 0) return false;
+    if (enter_container('a', "y") <= 0) return false;
     if (out) out->clear();
     while (!at_end()) {
         uint8_t b = 0;
@@ -421,7 +427,7 @@ bool Message::read_byte_list(std::vector<uint8_t>* out) {
 }
 
 bool Message::read_variant(PropertyValue* out) {
-    if (enter_container('v', nullptr) < 0) return false;
+    if (enter_container('v', nullptr) <= 0) return false;
     char type = 0;
     const char* contents = nullptr;
     if (peek_type(&type, &contents) < 0) {
@@ -518,7 +524,11 @@ Message Message::new_method_error(const std::string& name, const std::string& me
         if (out_err) *out_err = "null message";
         return Message();
     }
-    sd_bus_error sdbus_err = SD_BUS_ERROR_NULL;
+    if (name.find('\0') != std::string::npos || message.find('\0') != std::string::npos) {
+        if (out_err) *out_err = "embedded NUL in error name or message";
+        return Message();
+    }
+    sd_bus_error sdbus_err{};
     sd_bus_error_set(&sdbus_err, name.c_str(), message.c_str());
     sd_bus_message* rep = nullptr;
     int r = sd_bus_message_new_method_error(msg_, &rep, &sdbus_err);

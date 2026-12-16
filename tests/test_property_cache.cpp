@@ -246,9 +246,81 @@ void test_property_cache_refresh_with_unsupported_variants() {
     sd_bus_slot_unref(obj_slot);
 }
 
+void test_property_cache_teardown_and_callbacks() {
+    PrivateBus daemon;
+    if (!daemon.is_valid()) {
+        bstest::skip("test_property_cache", "dbus-daemon could not start");
+    }
+
+    std::string err;
+    auto bus = Bus::open_address(daemon.address(), &err);
+    REQUIRE(bus);
+
+    // Empty callbacks must be ignored safely.
+    PropertyCache cache(*bus, "", "/org/bro/Tear", "org.bro.Tear", false);
+    REQUIRE(cache.is_valid());
+    cache.on_change(PropertyCache::ChangeCallback{});
+    cache.on_invalidate(PropertyCache::InvalidateCallback{});
+    cache.set_cached_property("K", uint32_t(1));
+    CHECK_EQ(cache.get_uint32("K"), 1u);
+
+    // Throwing match callback must not abort through libsystemd C frames.
+    std::atomic<int> hits{0};
+    Slot throwing_slot = bus->add_match(
+        "type='signal',path='/org/bro/Throw',interface='org.bro.Throw',member='Boom'",
+        [&](Message&) {
+            hits.fetch_add(1);
+            throw std::runtime_error("callback error");
+        },
+        &err);
+    REQUIRE(throwing_slot.is_valid());
+    // Self-reset on Slot must not double-unref.
+    throwing_slot.reset(throwing_slot.raw());
+    CHECK(throwing_slot.is_valid());
+
+    Message sig = bus->new_signal("/org/bro/Throw", "org.bro.Throw", "Boom", &err);
+    REQUIRE(sig.is_valid());
+    CHECK(bus->send(sig, nullptr, &err));
+
+    bool got = bstest::wait_until([&] {
+        bus->wait(20000);
+        while (bus->process() > 0) {}
+        return hits.load() >= 1;
+    }, 2000ms);
+    CHECK(got);
+
+    // Move-construct & move-assign PropertyCache and verify live signal updates still land.
+    PropertyCache moved(std::move(cache));
+    CHECK(!cache.is_valid());
+    CHECK(moved.is_valid());
+    CHECK_EQ(moved.get_uint32("K"), 1u);
+
+    PropertyCache assigned;
+    assigned = std::move(moved);
+    CHECK(!moved.is_valid());
+    CHECK(assigned.is_valid());
+
+    // Concurrent read + manual write stress under TSan.
+    std::atomic<bool> done{false};
+    std::thread reader([&] {
+        while (!done.load(std::memory_order_relaxed)) {
+            (void)assigned.get_uint32("K", 0);
+            (void)assigned.size();
+            (void)assigned.all();
+        }
+    });
+    for (uint32_t i = 0; i < 200; ++i) {
+        assigned.set_cached_property("K", i);
+    }
+    done.store(true, std::memory_order_relaxed);
+    reader.join();
+    CHECK_EQ(assigned.get_uint32("K"), 199u);
+}
+
 int main() {
     test_property_cache_manual();
     test_property_cache_signal_update();
     test_property_cache_refresh_with_unsupported_variants();
+    test_property_cache_teardown_and_callbacks();
     return bstest::finish("test_property_cache");
 }

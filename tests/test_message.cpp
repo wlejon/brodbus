@@ -261,6 +261,50 @@ void test_message_move() {
     CHECK(!m2.is_valid());
     CHECK(m3.is_valid());
     CHECK_EQ(m3.get_member(), std::string("Ping"));
+
+    // Self-reset must not unref and dangle.
+    m3.reset(m3.raw(), true);
+    CHECK(m3.is_valid());
+    CHECK_EQ(m3.get_member(), std::string("Ping"));
+}
+
+void test_message_eof_and_malformed_reads() {
+    PrivateBus daemon;
+    if (!daemon.is_valid()) {
+        bstest::skip("test_message", "dbus-daemon could not start");
+    }
+
+    std::string err;
+    auto bus = Bus::open_address(daemon.address(), &err);
+    REQUIRE(bus);
+
+    Message m = bus->new_signal("/org/bro/Test", "org.bro.Test", "Empty", &err);
+    REQUIRE(m.is_valid());
+
+    // Negative FD must be rejected.
+    CHECK(!m.append_unix_fd(-1));
+    CHECK(!m.append_unix_fd(UnixFd(-5)));
+
+    // Empty message sealed and rewound: reading containers/variants at EOF must return false cleanly
+    // without calling exit_container() on an unentered container.
+    CHECK(m.seal() >= 0);
+    CHECK(m.rewind(true) >= 0);
+    PropertyValue pv;
+    CHECK(!m.read_variant(&pv));
+    std::vector<std::string> sl;
+    CHECK(!m.read_string_list(&sl));
+    std::vector<uint8_t> bl;
+    CHECK(!m.read_byte_list(&bl));
+
+    // Embedded NUL in error name or message must be rejected.
+    Message req = bus->new_method_call("org.bro.Dest", "/org/bro/Obj", "org.bro.Iface", "Op", &err);
+    REQUIRE(req.is_valid());
+    CHECK(req.seal() >= 0);
+    std::string merr;
+    Message bad_err = req.new_method_error(std::string("org.bro.\0Err", 12), "msg", &merr);
+    CHECK(!bad_err.is_valid());
+    Message bad_msg = req.new_method_error("org.bro.Err", std::string("bad\0msg", 7), &merr);
+    CHECK(!bad_msg.is_valid());
 }
 
 int main() {
@@ -269,5 +313,6 @@ int main() {
     test_message_containers();
     test_message_unsupported_variants_and_append_cleanup();
     test_message_move();
+    test_message_eof_and_malformed_reads();
     return bstest::finish("test_message");
 }

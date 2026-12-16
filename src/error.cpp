@@ -7,7 +7,7 @@ namespace brodbus {
 
 #if defined(__linux__)
 
-Error::Error() noexcept : error_(SD_BUS_ERROR_NULL) {}
+Error::Error() noexcept : error_{} {}
 
 Error::Error(sd_bus_error err) noexcept : error_(err) {}
 
@@ -16,21 +16,21 @@ Error::~Error() {
 }
 
 Error::Error(Error&& other) noexcept : error_(other.error_) {
-    other.error_ = SD_BUS_ERROR_NULL;
+    other.error_ = sd_bus_error{};
 }
 
 Error& Error::operator=(Error&& other) noexcept {
     if (this != &other) {
         reset();
         error_ = other.error_;
-        other.error_ = SD_BUS_ERROR_NULL;
+        other.error_ = sd_bus_error{};
     }
     return *this;
 }
 
 void Error::reset() noexcept {
     sd_bus_error_free(&error_);
-    error_ = SD_BUS_ERROR_NULL;
+    error_ = sd_bus_error{};
 }
 
 Error Error::create(const std::string& name, const std::string& message) {

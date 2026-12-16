@@ -22,29 +22,39 @@ PropertyCache::PropertyCache(
     }
 }
 
+PropertyCache::~PropertyCache() {
+    slot_.reset();
+}
+
 PropertyCache::PropertyCache(PropertyCache&& other) noexcept {
-    std::lock_guard<std::mutex> lock(other.mutex_);
-    bus_ = other.bus_;
-    destination_ = std::move(other.destination_);
-    path_ = std::move(other.path_);
-    interface_ = std::move(other.interface_);
+    // Unregister the source match slot before acquiring its mutex to avoid
+    // lock-order inversion with bus callbacks.
     other.slot_.reset();
-    properties_ = std::move(other.properties_);
-    change_callbacks_ = std::move(other.change_callbacks_);
-    invalidate_callbacks_ = std::move(other.invalidate_callbacks_);
-    other.bus_ = nullptr;
-    if (bus_) {
+    bool need_match = false;
+    {
+        std::lock_guard<std::mutex> lock(other.mutex_);
+        bus_ = other.bus_;
+        destination_ = std::move(other.destination_);
+        path_ = std::move(other.path_);
+        interface_ = std::move(other.interface_);
+        properties_ = std::move(other.properties_);
+        change_callbacks_ = std::move(other.change_callbacks_);
+        invalidate_callbacks_ = std::move(other.invalidate_callbacks_);
+        other.bus_ = nullptr;
+        need_match = (bus_ != nullptr);
+    }
+    if (need_match) {
         setup_match();
     }
 }
 
 PropertyCache& PropertyCache::operator=(PropertyCache&& other) noexcept {
     if (this != &other) {
+        slot_.reset();
+        other.slot_.reset();
         bool need_match = false;
         {
             std::scoped_lock lock(mutex_, other.mutex_);
-            slot_.reset();
-            other.slot_.reset();
             bus_ = other.bus_;
             destination_ = std::move(other.destination_);
             path_ = std::move(other.path_);
@@ -107,9 +117,9 @@ bool PropertyCache::refresh(std::string* error) {
     }
 
     std::map<std::string, PropertyValue> new_props;
-    if (reply.enter_container('a', "{sv}") >= 0) {
+    if (reply.enter_container('a', "{sv}") > 0) {
         while (!reply.at_end()) {
-            if (reply.enter_container('e', "sv") >= 0) {
+            if (reply.enter_container('e', "sv") > 0) {
                 std::string key;
                 if (reply.read_string(&key)) {
                     PropertyValue val;
@@ -141,7 +151,7 @@ bool PropertyCache::refresh(std::string* error) {
 
     for (const auto& [k, v] : changed) {
         for (const auto& cb : callbacks) {
-            cb(k, v);
+            if (cb) cb(k, v);
         }
     }
 
@@ -154,9 +164,9 @@ void PropertyCache::handle_properties_changed(Message& msg) {
     if (iface != interface_) return;
 
     std::vector<std::pair<std::string, PropertyValue>> changed;
-    if (msg.enter_container('a', "{sv}") >= 0) {
+    if (msg.enter_container('a', "{sv}") > 0) {
         while (!msg.at_end()) {
-            if (msg.enter_container('e', "sv") >= 0) {
+            if (msg.enter_container('e', "sv") > 0) {
                 std::string key;
                 if (msg.read_string(&key)) {
                     PropertyValue val;
@@ -173,7 +183,7 @@ void PropertyCache::handle_properties_changed(Message& msg) {
     }
 
     std::vector<std::string> invalidated;
-    if (msg.enter_container('a', "s") >= 0) {
+    if (msg.enter_container('a', "s") > 0) {
         while (!msg.at_end()) {
             std::string key;
             if (!msg.read_string(&key)) break;
@@ -198,13 +208,13 @@ void PropertyCache::handle_properties_changed(Message& msg) {
 
     for (const auto& [k, v] : changed) {
         for (const auto& cb : cbs) {
-            cb(k, v);
+            if (cb) cb(k, v);
         }
     }
 
     for (const auto& k : invalidated) {
         for (const auto& cb : inv_cbs) {
-            cb(k);
+            if (cb) cb(k);
         }
     }
 }
@@ -279,11 +289,13 @@ std::vector<uint8_t> PropertyCache::get_byte_list(const std::string& name) const
 }
 
 void PropertyCache::on_change(ChangeCallback cb) {
+    if (!cb) return;
     std::lock_guard<std::mutex> lock(mutex_);
     change_callbacks_.push_back(std::move(cb));
 }
 
 void PropertyCache::on_invalidate(InvalidateCallback cb) {
+    if (!cb) return;
     std::lock_guard<std::mutex> lock(mutex_);
     invalidate_callbacks_.push_back(std::move(cb));
 }
@@ -296,7 +308,7 @@ void PropertyCache::set_cached_property(const std::string& name, PropertyValue v
         cbs = change_callbacks_;
     }
     for (const auto& cb : cbs) {
-        cb(name, value);
+        if (cb) cb(name, value);
     }
 }
 

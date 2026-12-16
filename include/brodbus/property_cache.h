@@ -26,7 +26,7 @@ public:
                   std::string path,
                   std::string interface,
                   bool auto_refresh = true);
-    ~PropertyCache() = default;
+    ~PropertyCache();
 
     PropertyCache(const PropertyCache&) = delete;
     PropertyCache& operator=(const PropertyCache&) = delete;
@@ -76,12 +76,14 @@ private:
     std::string destination_;
     std::string path_;
     std::string interface_;
-    Slot slot_;
 
     mutable std::mutex mutex_;
     std::map<std::string, PropertyValue> properties_;
     std::vector<ChangeCallback> change_callbacks_;
     std::vector<InvalidateCallback> invalidate_callbacks_;
+    // Declared last so the sd-bus match slot is unregistered before any
+    // state or mutex accessed by its callback is destroyed.
+    Slot slot_;
 };
 
 }  // namespace brodbus
