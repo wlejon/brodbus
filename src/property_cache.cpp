@@ -40,18 +40,22 @@ PropertyCache::PropertyCache(PropertyCache&& other) noexcept {
 
 PropertyCache& PropertyCache::operator=(PropertyCache&& other) noexcept {
     if (this != &other) {
-        std::scoped_lock lock(mutex_, other.mutex_);
-        slot_.reset();
-        other.slot_.reset();
-        bus_ = other.bus_;
-        destination_ = std::move(other.destination_);
-        path_ = std::move(other.path_);
-        interface_ = std::move(other.interface_);
-        properties_ = std::move(other.properties_);
-        change_callbacks_ = std::move(other.change_callbacks_);
-        invalidate_callbacks_ = std::move(other.invalidate_callbacks_);
-        other.bus_ = nullptr;
-        if (bus_) {
+        bool need_match = false;
+        {
+            std::scoped_lock lock(mutex_, other.mutex_);
+            slot_.reset();
+            other.slot_.reset();
+            bus_ = other.bus_;
+            destination_ = std::move(other.destination_);
+            path_ = std::move(other.path_);
+            interface_ = std::move(other.interface_);
+            properties_ = std::move(other.properties_);
+            change_callbacks_ = std::move(other.change_callbacks_);
+            invalidate_callbacks_ = std::move(other.invalidate_callbacks_);
+            other.bus_ = nullptr;
+            need_match = (bus_ != nullptr);
+        }
+        if (need_match) {
             setup_match();
         }
     }
@@ -172,9 +176,8 @@ void PropertyCache::handle_properties_changed(Message& msg) {
     if (msg.enter_container('a', "s") >= 0) {
         while (!msg.at_end()) {
             std::string key;
-            if (msg.read_string(&key)) {
-                invalidated.push_back(std::move(key));
-            }
+            if (!msg.read_string(&key)) break;
+            invalidated.push_back(std::move(key));
         }
         msg.exit_container();
     }

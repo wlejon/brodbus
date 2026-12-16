@@ -10,6 +10,7 @@
 #include <unistd.h>
 #if defined(__linux__)
 #include <sys/prctl.h>
+#include <sys/syscall.h>
 #endif
 
 #include <utility>
@@ -25,7 +26,7 @@ bool PrivateBus::start() {
     const std::string addr_arg = base_address_.empty() ? std::string() : ("--address=" + base_address_);
     const char* addr_cstr = addr_arg.empty() ? nullptr : addr_arg.c_str();
     const long max_fd = sysconf(_SC_OPEN_MAX);
-    const int fd_limit = (max_fd > 3 && max_fd < 4096) ? static_cast<int>(max_fd) : 1024;
+    const int fd_limit = (max_fd > 3 && max_fd <= 65536) ? static_cast<int>(max_fd) : 65536;
 
     pid_t p = fork();
     if (p == 0) {
@@ -45,8 +46,13 @@ bool PrivateBus::start() {
             if (devnull > 2) close(devnull);
         }
 
-        for (int fd = 3; fd < fd_limit; ++fd) {
-            close(fd);
+#ifdef SYS_close_range
+        if (syscall(SYS_close_range, 3u, ~0u, 0u) != 0)
+#endif
+        {
+            for (int fd = 3; fd < fd_limit; ++fd) {
+                close(fd);
+            }
         }
 
         prctl(PR_SET_PDEATHSIG, SIGTERM);
