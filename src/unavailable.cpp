@@ -357,6 +357,8 @@ bool Bus::set_property_uint32(const std::string&, const std::string&, const std:
 PropertyCache::PropertyCache(Bus& bus, std::string destination, std::string path, std::string interface, bool)
     : bus_(&bus), destination_(std::move(destination)), path_(std::move(path)), interface_(std::move(interface)) {}
 
+PropertyCache::~PropertyCache() = default;
+
 PropertyCache::PropertyCache(PropertyCache&& other) noexcept {
     std::lock_guard<std::mutex> lock(other.mutex_);
     bus_ = other.bus_;
